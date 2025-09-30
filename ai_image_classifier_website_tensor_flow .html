@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Image Classifier — TensorFlow.js</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <style>
+    :root{--bg:#0b1220;--card:#121a2b;--text:#eaf0ff;--muted:#9bb0d3;--accent:#6aa3ff;--ok:#2ecc71;--warn:#f39c12}
+    *{box-sizing:border-box}
+    html,body{height:100%;}
+    body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Inter,Ubuntu,"Helvetica Neue",Arial; background:linear-gradient(135deg,#0b1220 0%,#0e1530 60%,#0b1220 100%); color:var(--text); display:flex; justify-content:center; align-items:flex-start}
+    .container{width:min(1100px,92vw); margin:28px auto}
+    header{display:flex; flex-direction:column; gap:6px; margin-bottom:18px}
+    header h1{font-size:clamp(20px,3.2vw,30px); margin:0; letter-spacing:.2px}
+    .grid{display:grid; grid-template-columns: 1.3fr .9fr; gap:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02)); border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.25);}
+    .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+    .btn{appearance:none; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.05); color:var(--text); padding:10px 14px; border-radius:12px; cursor:pointer; font-weight:600; transition:.2s}
+    .btn:hover{transform:translateY(-1px); background:rgba(255,255,255,.09)}
+    #file{display:none}
+    .pill{font-size:12px; color:var(--muted)}
+    .dropzone{border:2px dashed rgba(255,255,255,.2); border-radius:14px; padding:16px; text-align:center; transition:.2s; min-height:140px; display:flex; align-items:center; justify-content:center}
+    .dropzone.drag{background:rgba(106,163,255,.1); border-color:var(--accent)}
+    .preview-wrap{display:grid; grid-template-columns: 1fr; gap:10px}
+    .preview{background:#000; border-radius:12px; overflow:hidden; display:grid; place-items:center; min-height:280px}
+    .preview img, .preview video{max-width:100%; max-height:420px}
+    .status{display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; margin-top:4px}
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--warn); display:inline-block}
+    .dot.ok{background:var(--ok)}
+    .result{margin-top:10px}
+    .result h3{margin:0 0 8px;font-size:16px}
+    .bar{height:10px; background:rgba(255,255,255,.12); border-radius:10px; overflow:hidden}
+    .bar>span{display:block; height:100%; background:linear-gradient(90deg, var(--accent), #9bd0ff)}
+    .row-wrap{display:flex; flex-direction:column; gap:10px}
+    .history{display:grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap:10px}
+    .thumb{position:relative; background:#000;border-radius:10px; overflow:hidden; border:1px solid rgba(255,255,255,.08)}
+    .thumb img{width:100%; height:100%; object-fit:cover}
+    .thumb .label{position:absolute; left:6px; bottom:6px; right:6px; background:rgba(0,0,0,.55); color:#fff; padding:4px 6px; border-radius:8px; font-size:11px;}
+    footer{margin-top:20px; color:var(--muted); font-size:12px; text-align:center}
+    code.k{background:rgba(255,255,255,.08); padding:2px 6px; border-radius:6px}
+  </style>
+  <!-- TensorFlow.js core + Mobilenet pre-trained model -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.0"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>AI Image Classifier</h1>
+      <div class="status" id="status"><span class="dot" id="dot"></span><span id="statustext">กำลังโหลดโมเดล...</span></div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Input / Preview -->
+      <section class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:10px">
+          <div class="row" style="gap:8px">
+            <label class="btn" for="file">อัปโหลดรูป</label>
+            <button class="btn" id="startCam">เปิดกล้อง</button>
+            <button class="btn" id="stopCam" disabled>ปิดกล้อง</button>
+          </div>
+          <div class="pill">ไฟล์รองรับ: JPG/PNG | กล้อง: 720p</div>
+        </div>
+
+        <input type="file" id="file" accept="image/*" />
+
+        <div class="dropzone" id="drop">ลากรูปวางที่นี่เพื่อทาย หรือใช้ปุ่มด้านบน</div>
+
+        <div class="preview-wrap">
+          <div class="preview" id="preview">
+            <img id="img" alt="upload preview" style="display:none"/>
+            <video id="video" playsinline autoplay muted style="display:none"></video>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Results / History -->
+      <aside class="card">
+        <div class="row" style="justify-content:space-between; align-items:center">
+          <h3 style="margin:0">ผลการทาย</h3>
+          <button class="btn" id="classifyBtn" disabled>ทายจากภาพนี้</button>
+        </div>
+        <div class="result" id="result"></div>
+        <hr style="border:0; border-top:1px solid rgba(255,255,255,.08); margin:14px 0"/>
+        <div class="row" style="justify-content:space-between; align-items:center">
+          <h3 style="margin:0">ประวัติ (ล่าสุด)</h3>
+          <button class="btn" id="clearHist">ล้างประวัติ</button>
+        </div>
+        <div class="history" id="history"></div>
+      </aside>
+    </div>
+
+    <footer>
+    </footer>
+  </div>
+
+  <script>
+    let net, stream=null, inferring=false;
+    const els = {
+      dot: document.getElementById('dot'),
+      statustext: document.getElementById('statustext'),
+      file: document.getElementById('file'),
+      drop: document.getElementById('drop'),
+      img: document.getElementById('img'),
+      video: document.getElementById('video'),
+      classifyBtn: document.getElementById('classifyBtn'),
+      startCam: document.getElementById('startCam'),
+      stopCam: document.getElementById('stopCam'),
+      result: document.getElementById('result'),
+      history: document.getElementById('history'),
+      clearHist: document.getElementById('clearHist'),
+    };
+
+    function setStatus(ok, text){
+      els.dot.classList.toggle('ok', !!ok);
+      els.statustext.textContent = text || (ok ? 'โมเดลพร้อมใช้งาน' : 'กำลังโหลดโมเดล...');
+    }
+
+    async function loadModel(){
+      try{
+        setStatus(false, 'กำลังโหลดโมเดล...');
+        net = await mobilenet.load();
+        setStatus(true, 'พร้อมใช้งาน');
+        els.classifyBtn.disabled = false;
+      }catch(e){
+        console.error(e);
+        setStatus(false, 'โหลดโมเดลไม่สำเร็จ ลองรีเฟรชหน้า');
+      }
+    }
+
+    function clearPreview(){
+      els.img.style.display='none';
+      els.video.style.display='none';
+    }
+
+    function showImage(src){
+      clearPreview();
+      els.img.src = src;
+      els.img.onload = ()=>{ els.img.style.display='block'; };
+    }
+
+    async function startCamera(){
+      try{
+        stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}, height:{ideal:720}}});
+        els.video.srcObject = stream; els.video.style.display='block';
+        els.startCam.disabled = true; els.stopCam.disabled = false; els.classifyBtn.disabled=false;
+      }catch(e){
+        alert('ไม่สามารถเข้าถึงกล้องได้');
+      }
+    }
+
+    function stopCamera(){
+      if(stream){
+        stream.getTracks().forEach(t=>t.stop());
+        stream=null;
+      }
+      els.video.pause(); els.video.srcObject=null; els.video.style.display='none';
+      els.startCam.disabled = false; els.stopCam.disabled = true;
+    }
+
+    async function classify(element){
+      if(!net || inferring) return;
+      inferring = true;
+      els.classifyBtn.textContent = 'กำลังประมวลผล…';
+      try{
+        const t0 = performance.now();
+        const predictions = await net.classify(element, 3);
+        const ms = Math.max(1, Math.round(performance.now()-t0));
+        renderResults(predictions, ms);
+        pushHistory(element);
+      }catch(e){ console.error(e); alert('ทายไม่สำเร็จ'); }
+      finally{
+        els.classifyBtn.textContent = 'ทายจากภาพนี้';
+        inferring = false;
+      }
+    }
+
+    function renderResults(items, ms){
+      els.result.innerHTML = '';
+      const h = document.createElement('h3');
+      h.textContent = `Top-3 (${ms} ms)`;
+      els.result.appendChild(h);
+      items.forEach(p=>{
+        const row = document.createElement('div');
+        row.className='row-wrap';
+        const label = document.createElement('div');
+        label.textContent = p.className;
+        const pct = Math.round(p.probability*1000)/10; // 0.1% step
+        const bar = document.createElement('div'); bar.className='bar';
+        const span = document.createElement('span'); span.style.width = Math.round(p.probability*100)+'%';
+        bar.appendChild(span);
+        const small = document.createElement('div'); small.className='pill'; small.textContent = pct + '%';
+        row.appendChild(label); row.appendChild(bar); row.appendChild(small);
+        els.result.appendChild(row);
+      })
+    }
+
+    function pushHistory(element){
+      try{
+        const c = document.createElement('canvas');
+        const w = 160, h = 110; c.width=w; c.height=h;
+        const ctx = c.getContext('2d');
+        if(element.tagName==='VIDEO'){
+          ctx.drawImage(element,0,0,w,h);
+        }else{
+          // draw image to fit
+          const r = Math.min(w/element.naturalWidth, h/element.naturalHeight);
+          const nw = element.naturalWidth*r, nh = element.naturalHeight*r;
+          ctx.drawImage(element, (w-nw)/2, (h-nh)/2, nw, nh);
+        }
+        const url = c.toDataURL('image/jpeg', .8);
+        const item = document.createElement('div'); item.className='thumb';
+        const img = document.createElement('img'); img.src=url;
+        const lab = document.createElement('div'); lab.className='label'; lab.textContent = (document.querySelector('#result .row-wrap div')?.textContent)||'—';
+        item.appendChild(img); item.appendChild(lab);
+        els.history.prepend(item);
+        while(els.history.children.length>12){ els.history.lastChild.remove(); }
+      }catch{ /* ignore */ }
+    }
+
+    // File input handlers
+    els.file.addEventListener('change', (e)=>{
+      const f = e.target.files?.[0]; if(!f) return;
+      const reader = new FileReader();
+      reader.onload = ()=>{ showImage(reader.result); };
+      reader.readAsDataURL(f);
+    });
+
+    // Drag & drop
+    ['dragenter','dragover'].forEach(ev=> els.drop.addEventListener(ev, e=>{ e.preventDefault(); els.drop.classList.add('drag'); }));
+    ['dragleave','drop'].forEach(ev=> els.drop.addEventListener(ev, e=>{ e.preventDefault(); els.drop.classList.remove('drag'); }));
+    els.drop.addEventListener('drop', (e)=>{
+      const f = e.dataTransfer.files?.[0]; if(!f) return;
+      if(!f.type.startsWith('image/')){ alert('โปรดวางไฟล์รูปภาพ'); return; }
+      const reader = new FileReader(); reader.onload = ()=> showImage(reader.result); reader.readAsDataURL(f);
+    });
+
+    // Buttons
+    els.startCam.addEventListener('click', startCamera);
+    els.stopCam.addEventListener('click', stopCamera);
+    els.classifyBtn.addEventListener('click', ()=>{
+      if(els.video.style.display!=='none' && stream){ classify(els.video); }
+      else if(els.img.style.display!=='none'){ classify(els.img); }
+      else{ alert('โปรดอัปโหลดรูปหรือเปิดกล้องก่อน'); }
+    });
+    els.clearHist.addEventListener('click', ()=> els.history.innerHTML='');
+
+    // Init
+    loadModel();
+  </script>
+</body>
+</html>
